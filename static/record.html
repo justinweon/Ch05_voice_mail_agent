@@ -2,26 +2,340 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>음성 메일 녹음</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Void Mail · 음성 메일 녹음</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400&family=Inter:wght@400;500&family=Noto+Sans+KR:wght@400;500&family=JetBrains+Mono&display=swap" rel="stylesheet">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
-  button { font-size: 18px; padding: 12px 24px; border-radius: 8px; border: none; cursor: pointer; }
-  #rec { background: #2563eb; color: white; }
-  #rec.recording { background: #dc2626; }
-  #rec:disabled { background: #9ca3af; cursor: default; }
-  #status { margin: 16px 0; color: #374151; }
-  pre { background: #f3f4f6; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+  :root {
+    --void: #05050a;
+    --ink: #e9ecf2;
+    --muted: #8b90a0;
+    --ice: #9cc8ff;
+    --line: rgba(220, 226, 240, 0.12);
+    --chrome: linear-gradient(135deg, #fdfdff 0%, #b9c0cc 22%, #eef1f6 40%, #7d8494 62%, #dfe3ea 80%, #9aa1ae 100%);
+    --ice-chrome: linear-gradient(135deg, #f4f8ff 0%, #9db4d6 25%, #e8f0ff 50%, #5e7290 75%, #f4f8ff 100%);
+    --sans: "Inter", "Noto Sans KR", system-ui, sans-serif;
+    --kr: "Noto Sans KR", "Inter", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--void); color: var(--ink); font-family: var(--sans); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  /* ---------- background: cold void ---------- */
+  .space { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  #stars { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .glow {
+    position: absolute; left: 50%; top: 44%; width: 560px; height: 480px; transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, rgba(110, 139, 184, 0.28), rgba(110, 139, 184, 0));
+    filter: blur(60px); transition: opacity .6s;
+  }
+  .glow.ice { left: 82%; top: 78%; width: 560px; height: 480px; background: radial-gradient(closest-side, rgba(184, 212, 255, 0.10), transparent); }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.85) 100%); }
+  body.recording .glow:not(.ice) { background: radial-gradient(closest-side, rgba(127, 166, 224, 0.42), rgba(127, 166, 224, 0)); }
+
+  /* ---------- layout ---------- */
+  .app { position: relative; z-index: 1; width: min(1040px, 100% - 48px); margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 80px 0; }
+  .stage { width: min(520px, 100%); }
+  .topbar { position: absolute; top: 24px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px 7px 13px; border-radius: 999px;
+    font-size: 12px; font-weight: 500; letter-spacing: .01em;
+    border: 1px solid transparent;
+    background: linear-gradient(rgba(14,14,20,.9), rgba(14,14,20,.9)) padding-box, var(--chrome) border-box;
+    box-shadow: 0 0 18px rgba(165, 180, 255, .12);
+  }
+  .pill svg { width: 14px; height: 14px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ice-chrome); box-shadow: 0 0 8px rgba(156, 200, 255, .9); }
+
+  .stage { display: flex; flex-direction: column; align-items: center; }
+
+  /* ---------- conch record button ---------- */
+  .conch-btn { position: relative; width: 210px; height: 210px; display: grid; place-items: center; border-radius: 50%; -webkit-tap-highlight-color: transparent; }
+  .conch-btn:focus-visible { outline: 1px solid rgba(207, 224, 255, .5); outline-offset: 8px; }
+  .conch-btn:disabled { cursor: progress; }
+  .halo {
+    position: absolute; inset: 18px; border-radius: 50%; opacity: .22; filter: blur(32px);
+    background: conic-gradient(#dde8ff, #5b7299, #f2f6ff, #3b4a66, #dde8ff);
+    animation: spin 18s linear infinite; transition: opacity .5s;
+  }
+  .orbit { position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(207, 224, 255, .18); }
+  .orbit-dot { position: absolute; inset: 0; animation: spin 14s linear infinite; }
+  .orbit-dot::after {
+    content: ""; position: absolute; top: 31px; right: 28px; width: 6px; height: 6px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 12px 2px rgba(156, 200, 255, 1);
+  }
+  .ripple { position: absolute; inset: 0; border-radius: 50%; border: 1.2px solid rgba(191, 217, 255, .55); opacity: 0; pointer-events: none; }
+  .conch {
+    position: relative; width: 154px; height: 154px;
+    filter: drop-shadow(0 20px 30px rgba(0,0,0,.8)) drop-shadow(0 0 26px rgba(191, 214, 255, .35));
+    transition: transform .5s cubic-bezier(.2,.8,.2,1), filter .5s;
+    animation: float 6s ease-in-out infinite;
+  }
+  .conch svg { width: 100%; height: 100%; display: block; }
+  .conch-btn:hover .conch { transform: scale(1.04) rotate(-3deg); }
+
+  body.recording .halo { opacity: .45; animation-duration: 5s; }
+  body.recording .conch { filter: drop-shadow(0 20px 30px rgba(0,0,0,.8)) drop-shadow(0 0 44px rgba(191, 217, 255, .8)); animation: float 6s ease-in-out infinite, pulse 1.4s ease-in-out infinite; }
+  body.recording .ripple { animation: ripple 2.4s ease-out infinite; }
+  body.recording .ripple.r2 { animation-delay: .8s; }
+  body.recording .ripple.r3 { animation-delay: 1.6s; }
+  body.processing .halo { opacity: .35; animation-duration: 2.5s; }
+  body.processing .conch { opacity: .75; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes float { 50% { translate: 0 -8px; } }
+  @keyframes pulse { 50% { filter: drop-shadow(0 20px 30px rgba(0,0,0,.8)) drop-shadow(0 0 60px rgba(191, 217, 255, 1)); } }
+  @keyframes ripple { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.3); opacity: 0; } }
+
+  h1 {
+    margin-top: 20px; font-family: "Sora", var(--sans); font-weight: 400; font-size: clamp(17px, 2.4vw, 22px);
+    letter-spacing: .08em; text-align: center;
+    background: linear-gradient(100deg, #6f7d96 0%, #ffffff 28%, #a9b8d0 45%, #ffffff 62%, #6f7d96 100%);
+    background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: sheen 9s linear infinite;
+  }
+  @keyframes sheen { to { background-position: -200% 0; } }
+
+  /* ---------- transcript panel ---------- */
+  .panel {
+    width: 100%; margin-top: 22px; padding: 12px 16px; border-radius: 18px;
+    display: flex; flex-direction: column; gap: 6px;
+    border: 1px solid transparent;
+    background:
+      linear-gradient(180deg, rgba(22,22,30,.92), rgba(10,10,15,.94)) padding-box,
+      linear-gradient(135deg, rgba(255,255,255,.4), rgba(255,255,255,.04) 30%, rgba(156,200,255,.25) 60%, rgba(255,255,255,.06) 85%, rgba(221,232,255,.35)) border-box;
+    box-shadow: 0 30px 80px -20px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter: blur(18px);
+  }
+  .field { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+  .spark { width: 15px; height: 15px; flex: none; }
+  #status { flex: 1; font-family: var(--kr); font-size: 13px; color: #7e8394; }
+  body.recording #status, body.done #status { color: #eef3ff; }
+  #timer { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  body.recording #timer { color: #fff; }
+  #timer .rec { color: var(--ice); display: none; }
+  body.recording #timer .rec { display: inline; }
+
+  .wave { display: flex; align-items: center; gap: 2px; height: 30px; }
+  .wave i { flex: 1; min-width: 2px; height: 3px; border-radius: 2px; background: rgba(184, 200, 230, .3); transition: height .08s linear; }
+  body.recording .wave i { background: linear-gradient(180deg, #fff, #b8cceb 55%, #5e7290); box-shadow: 0 0 6px rgba(156, 200, 255, .35); }
+
+  .result { display: none; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 14px; gap: 12px; flex-direction: column; }
+  body.done .result { display: flex; }
+  audio { width: 100%; height: 36px; color-scheme: dark; }
+  pre {
+    font-family: var(--mono); font-size: 12px; line-height: 1.6; color: #c9d3e6; white-space: pre-wrap; word-break: break-word;
+    max-height: 320px; overflow: auto; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid var(--line);
+  }
+
+  @media (max-width: 640px) {
+    .conch-btn { width: 180px; height: 180px; }
+    .conch { width: 132px; height: 132px; }
+    .orbit-dot::after { top: 26px; right: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
 </style>
 </head>
 <body>
-<h1>🎙️ 음성 메일 녹음</h1>
-<p>버튼을 누르고 말한 뒤, 다시 누르면 바로 처리돼요.</p>
-<button id="rec">녹음 시작</button>
-<div id="status"></div>
-<audio id="player" controls hidden></audio>
-<pre id="result" hidden></pre>
+<div class="space" aria-hidden="true">
+  <canvas id="stars"></canvas>
+  <div class="glow"></div>
+  <div class="glow ice"></div>
+  <div class="vignette"></div>
+</div>
+
+<main class="app">
+  <header class="topbar">
+    <span class="pill"><span class="dot"></span>Void Mail · Agent
+      <svg viewBox="0 0 24 24" fill="none" stroke="#C9CEDB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </span>
+    <span class="pill">History
+      <svg viewBox="0 0 24 24" fill="none" stroke="#C9CEDB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+    </span>
+  </header>
+
+  <section class="stage">
+    <button class="conch-btn" id="rec" aria-label="녹음 시작">
+      <span class="halo"></span>
+      <span class="ripple"></span><span class="ripple r2"></span><span class="ripple r3"></span>
+      <span class="orbit"></span>
+      <span class="orbit-dot"></span>
+      <span class="conch"><svg width="260" height="260" viewBox="0 0 260 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Components">
+<g id="ConchShell / Blade Spire">
+<g id="elongated-spire">
+<path id="Vector" d="M165 12L152 60L157 69L145 76L148 86L132 99L113 87L131 67L132 58L143 45L165 12Z" fill="url(#paint0_linear_0_1)" stroke-width="0.65" stroke-linejoin="round" stroke="#8392A0"/>
+<path id="Vector_2" d="M165 12L145 60L138 67L143 47L165 12Z" fill="#EDF8FF"/>
+<path id="Vector_3" d="M145 60H152L157 69L140 77L126 78L132 70L145 60Z" fill="#18232F"/>
+<path id="Vector_4" d="M132 58L133 65C139.667 68.3333 147.667 69.6667 157 69L149 73C141 73 134.667 71.6667 130 69L132 58Z" fill="#F6FBFF"/>
+<path id="Vector_5" d="M129 74C137 80.6667 145.667 82.3333 155 79L147 92C137.667 97.3333 125.333 97.3333 110 92L117 81L119 67L129 74Z" fill="url(#paint1_linear_0_1)" stroke-width="0.6" stroke="#A7B6C5"/>
+<path id="Vector_6" d="M119 67L123 81C130.333 87 139.667 88 151 84L147 88C136.333 91.3333 126.333 90 117 84L119 67Z" fill="#F5FBFF"/>
+</g>
+<g id="outer-thorns">
+<path id="Vector_7" d="M110 104L89 64L94 110L78 131L39 92L64 145L66 163L28 145L60 182L77 191L57 215L89 205L118 179L130 128L110 104Z" fill="url(#paint2_linear_0_1)" stroke-width="0.7" stroke-linejoin="round" stroke="#8A99A8"/>
+<path id="Vector_8" d="M89 64L104 109L98 114L89 64Z" fill="#F3FAFF"/>
+<path id="Vector_9" d="M39 92L80 135L71 141L39 92Z" fill="#F3FAFF"/>
+<path id="Vector_10" d="M28 145L69 171L63 176L28 145Z" fill="#E7F3FF"/>
+<path id="Vector_11" d="M57 215L84 193L89 199L57 215Z" fill="#C6D8E8"/>
+</g>
+<g id="shell-body">
+<path id="Vector_12" d="M119 87C132.333 95.6667 145 98 157 94C168.333 107.333 176 123.667 180 143C186.667 164.333 182.333 185 167 205C156.333 219 139.667 228.667 117 234L98 243L102 225C84 222.333 72 212 66 194C58 174.667 59.6667 156.333 71 139C77.6667 127.667 87.3333 118.667 100 112L119 87Z" fill="url(#paint3_linear_0_1)" stroke-width="0.8" stroke="#718293"/>
+<path id="Vector_13" d="M110 106C124 116 140 116.333 158 107L167 123C148.333 128.333 132 126.667 118 118C97.3333 130.667 83.6667 146 77 164C70.3333 184 74.6667 201.333 90 216C74 208 65.6667 196 65 180C62.3333 156 77.3333 131.333 110 106Z" fill="#18232E"/>
+<path id="Vector_14" d="M94 87L109 100C123.667 107.333 139.667 105.333 157 94L164 103C151.333 116.333 135.667 120.333 117 115C106.333 111.667 96 117.333 86 132L70 140L81 120L84 103L76 79L94 103V87Z" fill="url(#paint4_linear_0_1)" stroke-width="0.7" stroke="#A1B1C0"/>
+<path id="Vector_15" d="M76 79L89 106V116C107 104.667 121.667 102 133 108C141 107.333 149 104 157 98L159 101C149 110.333 137.667 114 125 112C110.333 107.333 96 113 82 129L74 134L85 118L76 79Z" fill="#F8FCFF"/>
+<path id="Vector_16" d="M99 126C84.3334 144 77.6667 161.667 79 179C79.6667 199 88.6667 212.333 106 219L101 225C83.6667 218.333 73.3334 207 70 191C65.3334 170.333 71 151.667 87 135L99 126Z" fill="#DCEAF7"/>
+<path id="Vector_17" d="M102 127C90 145.667 85.3333 163.333 88 180C89.3333 193.333 94.6667 202.333 104 207C91.3333 203 84.3333 194 83 180C81 160.667 87.3333 143 102 127Z" fill="white"/>
+<path id="Vector_18" d="M111 131C102.333 148.333 99 164.667 101 180C105 201.333 113 214 125 218L112 229C112.667 221.667 110 215.333 104 210C92.6667 192.667 91.3334 173 100 151L111 131Z" fill="#263442"/>
+<path id="Vector_19" d="M118 140C112 158.667 112.333 176 119 192C122.333 200 129 206.333 139 211L128 215C113.333 203.667 106.333 190 107 174C107 160 110.667 148.667 118 140Z" fill="#B7CADA"/>
+<path id="Vector_20" d="M112 224L119 227L98 243L112 224Z" fill="#F0F8FF"/>
+</g>
+<g id="flared-lip">
+<path id="Vector_21" d="M149 119C162.333 113.667 174 107.333 184 100L216 74L204 113C200 129.667 200.333 147 205 165C209 183.667 211 197.667 211 207L229 246L198 223C184.667 216.333 171 215.333 157 220C147.667 222.667 137.667 227 127 233C141.667 217.667 146.667 204.333 142 193C131.333 183 126 171 126 157C126 141 133.667 128.333 149 119Z" fill="url(#paint5_linear_0_1)" stroke-width="0.8" stroke-linejoin="round" stroke="#92A4B5"/>
+<path id="Vector_22" d="M216 74L201 116C197.667 132 198.667 150 204 170C208.667 188.667 210 201 208 207L229 246L204 209C206 198.333 204 184 198 166C192.667 144.667 193 126.667 199 112L216 74Z" fill="#F3FAFF"/>
+<path id="Vector_23" d="M209 92C193 110 181.667 127.667 175 145C167.667 166.333 168.667 184.333 178 199C184 208.333 193.667 215 207 219L220 236L198 223C185.333 215 172.333 213.667 159 219L144 224C157.333 215.333 161 206 155 196L148 163L209 92Z" fill="#263645"/>
+<path id="Vector_24" d="M190 111C179.333 129 173.333 146 172 162C170 180.667 173.333 195.667 182 207C172.667 205 163 207 153 213C155 203 151.667 192.667 143 182C134.333 171.333 132 160 136 148C142 133.333 152 125 166 123C176 120.333 184 116.333 190 111Z" fill="url(#paint6_linear_0_1)" stroke="#B3C7D9"/>
+<path id="Vector_25" d="M177 126C163 138.667 155 150.667 153 162C151 176.667 155 189.667 165 201L154 205C153.333 197 150 188.667 144 180C137.333 170.667 136.333 161 141 151C147.667 139 159.667 130.667 177 126Z" fill="#090F19"/>
+<path id="Vector_26" d="M181 117C156.333 128.333 142.667 139.333 140 150C134.667 162 137.333 174 148 186C156 196.667 157.667 206 153 214L146 220C152.667 207.333 151 195.333 141 184C130.333 172 128 159.667 134 147C140 134.333 150.333 126.333 165 123L181 117Z" fill="#EFF8FF"/>
+<path id="Vector_27" d="M216 74L190 108L174 119L184 107L216 74Z" fill="white"/>
+<path id="Vector_28" d="M180 137C175.333 157 175.667 173.333 181 186C185 196 190 202.333 196 205C189.333 193 186 182 186 172C183.333 162 183 152 185 142L198 114L180 137Z" fill="#9BB1C6"/>
+<path id="Vector_29" d="M172 210C182 208.667 192 211.667 202 219L219 236L197 220C189 215.333 178.333 214.667 165 218L151 224L172 210Z" fill="#E7F2FC"/>
+</g>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_1" x1="109" y1="47" x2="159" y2="73" gradientUnits="userSpaceOnUse">
+<stop stop-color="#E9F4FF"/>
+<stop offset="0.28" stop-color="#53616F"/>
+<stop offset="0.46" stop-color="#101924"/>
+<stop offset="0.51" stop-color="#F7FCFF"/>
+<stop offset="0.67" stop-color="#AEBDCC"/>
+<stop offset="0.86" stop-color="#35414E"/>
+<stop offset="1" stop-color="#E2EEF8"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_1" x1="64" y1="101" x2="200" y2="181" gradientUnits="userSpaceOnUse">
+<stop stop-color="#F4FBFF"/>
+<stop offset="0.14" stop-color="#818E9B"/>
+<stop offset="0.29" stop-color="#202A36"/>
+<stop offset="0.39" stop-color="#E6F0F8"/>
+<stop offset="0.46" stop-color="white"/>
+<stop offset="0.51" stop-color="#778797"/>
+<stop offset="0.69" stop-color="#18212C"/>
+<stop offset="0.83" stop-color="#B8C8D7"/>
+<stop offset="1" stop-color="#F8FCFF"/>
+</linearGradient>
+<linearGradient id="paint2_linear_0_1" x1="42" y1="108" x2="91" y2="153" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.43" stop-color="#C7D8E7"/>
+<stop offset="0.5" stop-color="#455362"/>
+<stop offset="0.77" stop-color="#121C28"/>
+<stop offset="1" stop-color="#AABACB"/>
+</linearGradient>
+<linearGradient id="paint3_linear_0_1" x1="64" y1="101" x2="200" y2="181" gradientUnits="userSpaceOnUse">
+<stop stop-color="#F4FBFF"/>
+<stop offset="0.14" stop-color="#818E9B"/>
+<stop offset="0.29" stop-color="#202A36"/>
+<stop offset="0.39" stop-color="#E6F0F8"/>
+<stop offset="0.46" stop-color="white"/>
+<stop offset="0.51" stop-color="#778797"/>
+<stop offset="0.69" stop-color="#18212C"/>
+<stop offset="0.83" stop-color="#B8C8D7"/>
+<stop offset="1" stop-color="#F8FCFF"/>
+</linearGradient>
+<linearGradient id="paint4_linear_0_1" x1="102" y1="84" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="0.25" stop-color="#DCE9F4"/>
+<stop offset="0.38" stop-color="#6E7D8C"/>
+<stop offset="0.49" stop-color="#17212D"/>
+<stop offset="0.67" stop-color="#9BABBC"/>
+<stop offset="1" stop-color="#F1F8FF"/>
+</linearGradient>
+<linearGradient id="paint5_linear_0_1" x1="146" y1="161" x2="218" y2="174" gradientUnits="userSpaceOnUse">
+<stop stop-color="#7C8FA1"/>
+<stop offset="0.15" stop-color="#EDF7FF"/>
+<stop offset="0.25" stop-color="white"/>
+<stop offset="0.34" stop-color="#506171"/>
+<stop offset="0.52" stop-color="#111A25"/>
+<stop offset="0.69" stop-color="#A5B5C5"/>
+<stop offset="0.78" stop-color="#F6FBFF"/>
+<stop offset="0.85" stop-color="#8393A4"/>
+<stop offset="1" stop-color="#26313E"/>
+</linearGradient>
+<linearGradient id="paint6_linear_0_1" x1="140" y1="140" x2="187" y2="186" gradientUnits="userSpaceOnUse">
+<stop stop-color="#9BAEC0"/>
+<stop offset="0.2" stop-color="#273442"/>
+<stop offset="0.44" stop-color="#080E17"/>
+<stop offset="0.73" stop-color="#18222E"/>
+<stop offset="1" stop-color="#52677B"/>
+</linearGradient>
+</defs>
+</svg></span>
+    </button>
+
+    <h1>LEAVE A MESSAGE TO THE VOID</h1>
+
+    <div class="panel">
+      <div class="field">
+        <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="ice" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F4F8FF"/><stop offset=".25" stop-color="#9DB4D6"/><stop offset=".5" stop-color="#E8F0FF"/><stop offset=".75" stop-color="#5E7290"/><stop offset="1" stop-color="#F4F8FF"/></linearGradient></defs><path fill="url(#ice)" d="M12 2 13.8 9.2 21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-2.8z"/></svg>
+        <span id="status" aria-live="polite">소라고둥을 눌러 녹음을 시작하세요…</span>
+        <span id="timer"><span class="rec">● </span><span id="time">00:00</span></span>
+      </div>
+      <div class="wave" id="wave" aria-hidden="true"></div>
+      <div class="result">
+        <audio id="player" controls></audio>
+        <pre id="result"></pre>
+      </div>
+    </div>
+  </section>
+</main>
 
 <script>
+// ---------- starfield ----------
+const sky = document.getElementById("stars"), g = sky.getContext("2d");
+let stars = [];
+function resizeSky() {
+  const d = devicePixelRatio || 1;
+  sky.width = innerWidth * d; sky.height = innerHeight * d;
+  stars = Array.from({ length: 170 }, () => ({
+    x: Math.random() * sky.width, y: Math.random() * sky.height,
+    r: (Math.random() < 0.08 ? 1.3 : 0.4 + Math.random() * 0.7) * d,
+    a: Math.random() * 6.28, s: 0.004 + Math.random() * 0.012,
+  }));
+}
+(function drawSky() {
+  g.clearRect(0, 0, sky.width, sky.height);
+  for (const s of stars) {
+    s.a += s.s;
+    g.fillStyle = `rgba(225,230,255,${0.2 + Math.abs(Math.sin(s.a)) * 0.7})`;
+    g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill();
+  }
+  requestAnimationFrame(drawSky);
+})();
+addEventListener("resize", resizeSky); resizeSky();
+
+// ---------- waveform ----------
+const BARS = 64;
+const wave = document.getElementById("wave");
+const bars = Array.from({ length: BARS }, () => wave.appendChild(document.createElement("i")));
+let levels = new Array(BARS).fill(0);
+function drawWave() { bars.forEach((b, i) => (b.style.height = Math.max(3, Math.min(30, 3 + levels[i] * 110)) + "px")); }
+
+// ---------- timer ----------
+const timeEl = document.getElementById("time");
+let t0 = 0, timerId = null;
+const fmt = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+function startTimer() { t0 = Date.now(); timeEl.textContent = "00:00"; timerId = setInterval(() => (timeEl.textContent = fmt(Math.floor((Date.now() - t0) / 1000))), 250); }
+function stopTimer() { clearInterval(timerId); timerId = null; }
+
+function setState(state) {
+  document.body.classList.remove("recording", "processing", "done");
+  if (state) document.body.classList.add(state);
+}
+
+// ---------- recording (logic unchanged) ----------
 // 브라우저 기본 녹음(MediaRecorder)은 webm이라 Gemini가 받기 어려워서,
 // 마이크 원본 샘플을 모아 16kHz 모노 WAV로 직접 만든다.
 const TARGET_RATE = 16000;
@@ -45,13 +359,21 @@ async function start() {
   source = ctx.createMediaStreamSource(stream);
   processor = ctx.createScriptProcessor(4096, 1, 1);
   chunks = [];
-  processor.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  levels.fill(0);
+  processor.onaudioprocess = (e) => {
+    const data = e.inputBuffer.getChannelData(0);
+    chunks.push(new Float32Array(data));
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+    levels.shift(); levels.push(Math.sqrt(sum / data.length));
+    drawWave();
+  };
   source.connect(processor);
   processor.connect(ctx.destination);
-  btn.textContent = "녹음 끝내고 보내기";
-  btn.classList.add("recording");
-  statusEl.textContent = "녹음 중...";
-  resultEl.hidden = true;
+  btn.setAttribute("aria-label", "녹음 끝내고 보내기");
+  setState("recording");
+  statusEl.textContent = "듣고 있어요… 다시 누르면 보내요";
+  startTimer();
 }
 
 async function stop() {
@@ -61,11 +383,10 @@ async function stop() {
   const rate = ctx.sampleRate;
   await ctx.close();
   processor = null;
-  btn.classList.remove("recording");
+  stopTimer();
 
   const wav = encodeWav(downsample(merge(chunks), rate, TARGET_RATE), TARGET_RATE);
   player.src = URL.createObjectURL(wav);
-  player.hidden = false;
   await upload(wav);
 }
 
@@ -107,7 +428,7 @@ function encodeWav(samples, rate) {
 
 async function upload(wav) {
   btn.disabled = true;
-  btn.textContent = "처리 중...";
+  setState("processing");
   statusEl.textContent = "AI가 메일을 만들고 채점하는 중이에요 (수십 초 걸릴 수 있어요)";
   const form = new FormData();
   form.append("file", wav, "recording.wav");
@@ -116,12 +437,14 @@ async function upload(wav) {
     const data = await res.json();
     statusEl.textContent = res.ok ? `완료: ${data.status}` : `오류 (${res.status})`;
     resultEl.textContent = JSON.stringify(data, null, 2);
-    resultEl.hidden = false;
+    setState("done");
   } catch (e) {
     statusEl.textContent = "요청 실패: " + e.message;
+    setState(null);
   } finally {
     btn.disabled = false;
-    btn.textContent = "녹음 시작";
+    btn.setAttribute("aria-label", "녹음 시작");
+    levels.fill(0); drawWave();
   }
 }
 </script>
