@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from graph import builder
 
@@ -22,6 +23,11 @@ async def lifespan(app: FastAPI):
         yield
 
 app = FastAPI(lifespan=lifespan)
+
+# 녹음 페이지: 브라우저에서 말하고 바로 아래 접수창구로 보낸다
+@app.get("/")
+async def record_page():
+    return FileResponse(Path(__file__).parent / "static" / "record.html")
 
 # 접수창구 
 @app.post("/v1/voice-mail/process")

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>음성 메일 녹음</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  button { font-size: 18px; padding: 12px 24px; border-radius: 8px; border: none; cursor: pointer; }
+  #rec { background: #2563eb; color: white; }
+  #rec.recording { background: #dc2626; }
+  #rec:disabled { background: #9ca3af; cursor: default; }
+  #status { margin: 16px 0; color: #374151; }
+  pre { background: #f3f4f6; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>🎙️ 음성 메일 녹음</h1>
+<p>버튼을 누르고 말한 뒤, 다시 누르면 바로 처리돼요.</p>
+<button id="rec">녹음 시작</button>
+<div id="status"></div>
+<audio id="player" controls hidden></audio>
+<pre id="result" hidden></pre>
+
+<script>
+// 브라우저 기본 녹음(MediaRecorder)은 webm이라 Gemini가 받기 어려워서,
+// 마이크 원본 샘플을 모아 16kHz 모노 WAV로 직접 만든다.
+const TARGET_RATE = 16000;
+const btn = document.getElementById("rec");
+const statusEl = document.getElementById("status");
+const player = document.getElementById("player");
+const resultEl = document.getElementById("result");
+
+let ctx, stream, source, processor, chunks = [];
+
+btn.onclick = () => (processor ? stop() : start());
+
+async function start() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    statusEl.textContent = "마이크 권한이 필요해요: " + e.message;
+    return;
+  }
+  ctx = new AudioContext();
+  source = ctx.createMediaStreamSource(stream);
+  processor = ctx.createScriptProcessor(4096, 1, 1);
+  chunks = [];
+  processor.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  source.connect(processor);
+  processor.connect(ctx.destination);
+  btn.textContent = "녹음 끝내고 보내기";
+  btn.classList.add("recording");
+  statusEl.textContent = "녹음 중...";
+  resultEl.hidden = true;
+}
+
+async function stop() {
+  processor.disconnect();
+  source.disconnect();
+  stream.getTracks().forEach((t) => t.stop());
+  const rate = ctx.sampleRate;
+  await ctx.close();
+  processor = null;
+  btn.classList.remove("recording");
+
+  const wav = encodeWav(downsample(merge(chunks), rate, TARGET_RATE), TARGET_RATE);
+  player.src = URL.createObjectURL(wav);
+  player.hidden = false;
+  await upload(wav);
+}
+
+function merge(parts) {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+function downsample(data, from, to) {
+  if (from === to) return data;
+  const ratio = from / to;
+  const out = new Float32Array(Math.floor(data.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    // 구간 평균으로 줄여서 앨리어싱을 조금 줄인다
+    const s = Math.floor(i * ratio), e = Math.min(Math.floor((i + 1) * ratio), data.length);
+    let sum = 0;
+    for (let j = s; j < e; j++) sum += data[j];
+    out[i] = sum / Math.max(1, e - s);
+  }
+  return out;
+}
+
+function encodeWav(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+async function upload(wav) {
+  btn.disabled = true;
+  btn.textContent = "처리 중...";
+  statusEl.textContent = "AI가 메일을 만들고 채점하는 중이에요 (수십 초 걸릴 수 있어요)";
+  const form = new FormData();
+  form.append("file", wav, "recording.wav");
+  try {
+    const res = await fetch("/v1/voice-mail/process", { method: "POST", body: form });
+    const data = await res.json();
+    statusEl.textContent = res.ok ? `완료: ${data.status}` : `오류 (${res.status})`;
+    resultEl.textContent = JSON.stringify(data, null, 2);
+    resultEl.hidden = false;
+  } catch (e) {
+    statusEl.textContent = "요청 실패: " + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "녹음 시작";
+  }
+}
+</script>
+</body>
+</html>
